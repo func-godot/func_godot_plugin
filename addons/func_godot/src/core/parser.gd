@@ -656,7 +656,7 @@ func _parse_vmf(map_data: PackedStringArray, map_settings: FuncGodotMapSettings,
 									displacement.start_position = Vector3(pts[0], pts[1], pts[2]) * map_settings.scale_factor
 									continue
 								"elevation":
-									displacement.elevation = value.to_float()
+									displacement.elevation = value.to_float() * map_settings.scale_factor
 									continue
 								"normals":
 									sub_scope = SubScope.DISPINFO_NORMALS
