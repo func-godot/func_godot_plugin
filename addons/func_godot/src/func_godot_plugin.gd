@@ -78,7 +78,7 @@ func _enter_tree() -> void:
 	
 	# Default Vertex Color
 	if not ProjectSettings.has_setting("func_godot/default_vertex_color"):
-		ProjectSettings.set_setting("func_godot/default_vertex_color", "")
+		ProjectSettings.set_setting("func_godot/default_vertex_color", Color.WHITE)
 		var property_info = {
 			"name": "func_godot/default_vertex_color",
 			"type": TYPE_COLOR
@@ -89,7 +89,7 @@ func _enter_tree() -> void:
 	
 	# VMF Displacement Texture Blend Channel
 	if not ProjectSettings.has_setting("func_godot/vmf_displacement_texture_blend_channel"):
-		ProjectSettings.set_setting("func_godot/vmf_displacement_texture_blend_channel", "")
+		ProjectSettings.set_setting("func_godot/vmf_displacement_texture_blend_channel", 3)
 		var property_info = {
 			"name": "func_godot/vmf_displacement_texture_blend_channel",
 			"type": TYPE_INT,
