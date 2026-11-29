@@ -16,6 +16,7 @@ const _BrushData 		:= FuncGodotData.BrushData
 const _PatchData 		:= FuncGodotData.PatchData
 const _FaceData 		:= FuncGodotData.FaceData
 const _VertexGroupData	:= FuncGodotData.VertexGroupData
+const _DisplacementData	:= FuncGodotData.DisplacementData
 
 # Class members
 var map_settings: FuncGodotMapSettings = null
@@ -106,12 +107,12 @@ func generate_base_winding(plane: Plane) -> PackedVector3Array:
 	winding.append(centroid + (right *  h) + (forward * -h))
 	return winding
 
-func generate_face_vertices(brush: _BrushData, face_index: int, vertex_merge_distance: float = 0.0) -> PackedVector3Array:
-	var plane: Plane = brush.faces[face_index].plane
+func generate_face_geometry(brush: _BrushData, face_index: int, vertex_merge_distance: float = 0.0) -> void:
+	var face: _FaceData = brush.faces[face_index]
+	var plane: Plane = face.plane
 	
 	# Generate initial square polygon to clip other planes against
 	var winding: PackedVector3Array = generate_base_winding(plane)
-
 	for other_face_index in brush.faces.size():
 		if other_face_index == face_index:
 			continue
@@ -122,6 +123,122 @@ func generate_face_vertices(brush: _BrushData, face_index: int, vertex_merge_dis
 		if winding.is_empty():
 			break
 	
+	var default_vertex_color: Color = ProjectSettings.get_setting("func_godot/default_vertex_color", Color.WHITE)
+	
+	if face.displacement:
+		var disp_info: _DisplacementData = face.displacement
+		var start_point: int = 0
+		var closest: float = INT32_MAX
+		for i in range(len(winding)):
+			var dst: float = disp_info.start_position.distance_squared_to(winding[i])
+			if dst < closest:
+				start_point = i
+				closest = dst
+		
+		var p1: Vector3 = winding[start_point]
+		var p2: Vector3 = winding[(start_point + 1) % len(winding)]
+		var p3: Vector3 = winding[(start_point + 3) % len(winding)]
+		var p4: Vector3 = winding[(start_point + 2) % len(winding)]
+		
+		var texture_blend_channel: int = ProjectSettings.get_setting("func_godot/vmf_displacement_texture_blend_channel", 3)
+		
+		var edge_length: int = disp_info.edge_length
+		var disp_size: int = edge_length * edge_length
+
+		face.normals.resize(disp_size)
+		face.vertices.resize(disp_size)
+		face.tangents.resize(disp_size * 4)
+		face.colors.resize(disp_size)
+
+		for r in range(edge_length):
+			for c in range(edge_length):
+				var h: Vector3 = p1.lerp(p2, inverse_lerp(0, edge_length - 1, r))
+				var v: Vector3 = p3.lerp(p4, inverse_lerp(0, edge_length - 1, r))
+				var position: Vector3 = h.lerp(v, inverse_lerp(0, edge_length - 1, c))
+				var index: int = (r * edge_length) + c
+
+				var field_normal: Vector3 = disp_info.normals[index]
+				var height: Vector3 = field_normal * disp_info.distances[index]
+				var offset: Vector3 = disp_info.offsets[index]
+
+				# CHECKME: Source adds elevation along the plane normal, and never actually reads offset_normals (?)
+				#var height_offset: Vector3 = disp_info.offset_normals[index] * disp_info.elevation
+				var height_offset: Vector3 = face.plane.normal * disp_info.elevation
+
+				# Final actual vertex position: true position + field normal + offset + plane normal * elevation
+				var vertex: Vector3 = position + height + offset + height_offset
+				face.vertices[index] = vertex
+					
+				var vertex_color: Color = default_vertex_color
+				vertex_color[texture_blend_channel] = disp_info.alphas[index]
+				face.colors[index] = vertex_color
+
+		# Compute actual vertex normals with the vertex information
+		# See CCoreDispInfo::CalcNormalFromEdges in the Source SDK builddisp.cpp
+		# https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/public/builddisp.cpp#L1732
+
+		var get_vertex := func(row: int, col: int) -> Vector3: return face.vertices[col * edge_length + row]
+		var op_cross_norm := func(a: Vector3, b: Vector3) -> Vector3: return b.cross(a).normalized()
+
+		var is_edge: Array[bool] = [false, false, false, false]
+
+		for col in edge_length:
+			for row in edge_length:
+				is_edge[0] = row - 1 >= 0
+				is_edge[1] = col + 1 <= edge_length - 1
+				is_edge[2] = row + 1 <= edge_length - 1
+				is_edge[3] = col - 1 >= 0
+
+				var p: Vector3 = get_vertex.call(row, col)
+				var accum := Vector3.ZERO
+				var count: int = 0
+
+				if is_edge[1] and is_edge[2]:
+					var b: Vector3 = get_vertex.call(row + 1, col)
+					accum += op_cross_norm.call(get_vertex.call(row, col + 1) - p, b - p)
+					accum += op_cross_norm.call(get_vertex.call(row, col + 1) - b, get_vertex.call(row + 1, col + 1) - b)
+					count += 2
+
+				if is_edge[0] and is_edge[1]:
+					var b: Vector3 = get_vertex.call(row - 1, col)
+					accum += op_cross_norm.call(get_vertex.call(row - 1, col + 1) - b, p - b)
+					accum += op_cross_norm.call(get_vertex.call(row - 1, col + 1) - p, get_vertex.call(row, col + 1) - p)
+					count += 2
+
+				if is_edge[0] and is_edge[3]:
+					var b1: Vector3 = get_vertex.call(row - 1, col - 1)
+					var b2: Vector3 = get_vertex.call(row, col - 1)
+					accum += op_cross_norm.call(get_vertex.call(row - 1, col) - b1, b2 - b1)
+					accum += op_cross_norm.call(get_vertex.call(row - 1, col) - b2, p - b2)
+					count += 2
+
+				if is_edge[2] and is_edge[3]:
+					var b1: Vector3 = get_vertex.call(row, col - 1)
+					var b2: Vector3 = get_vertex.call(row + 1, col - 1)
+					accum += op_cross_norm.call(p - b1, b2 - b1)
+					accum += op_cross_norm.call(p - b2, get_vertex.call(row + 1, col) - b2)
+					count += 2
+				
+				face.normals[col * edge_length + row] = accum / float(count)
+
+		# Tangents rely on corrected normal generation and must be performed after that is populated 
+		for i in disp_size:
+			var tangent: PackedFloat32Array = FuncGodotUtil.get_displacement_tangent(
+				face.uv_axes[0],
+				face.uv_axes[1],
+				face.normals[i],
+			 	face.plane.normal
+			)
+
+			var tangent_index: int = i * 4
+			face.tangents[tangent_index] 	 = tangent[1] # Y
+			face.tangents[tangent_index + 1] = tangent[2] # Z
+			face.tangents[tangent_index + 2] = tangent[0] # X
+			face.tangents[tangent_index + 3] = tangent[3] # W
+		
+		return
+	
+	# Standard brush face
 	# Perform rounding and merge adjacent vertices that are equivalent
 	if vertex_merge_distance > 0:
 		var merged_winding : PackedVector3Array = PackedVector3Array()
@@ -133,35 +250,36 @@ func generate_face_vertices(brush: _BrushData, face_index: int, vertex_merge_dis
 				merged_winding.append(cur_vtx)
 			prev_vtx = cur_vtx
 		winding = merged_winding
+		
+	face.vertices = winding
+	face.normals.resize(face.vertices.size())
+	face.normals.fill(face.plane.normal)
+	
+	var tangent: PackedFloat32Array = FuncGodotUtil.get_face_tangent(face, face.plane.normal)
+	face.tangents.resize(face.vertices.size() * 4)
+	# Convert into OpenGL coordinates
+	for i in face.vertices.size():
+		var tangent_index = i * 4
+		face.tangents[tangent_index] = tangent[1] # Y
+		face.tangents[tangent_index + 1] = tangent[2] # Z
+		face.tangents[tangent_index + 2] = tangent[0] # X
+		face.tangents[tangent_index + 3] = tangent[3] # Binormal direction
+	
+	face.colors.resize(face.vertices.size())
+	face.colors.fill(default_vertex_color)
 
-	return winding
-
-func generate_brush_vertices(entity_index: int, brush_index: int) -> void:
+func generate_brush_geometry(entity_index: int, brush_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
 	var brush: _BrushData = entity.brushes[brush_index]
 	var vertex_merge_distance: float = entity.properties.get(map_settings.vertex_merge_distance_property, 0.0) as float
 	
 	for face_index in brush.faces.size():
-		var face: _FaceData = brush.faces[face_index]
-		face.vertices = generate_face_vertices(brush, face_index, vertex_merge_distance)
-		
-		face.normals.resize(face.vertices.size())
-		face.normals.fill(face.plane.normal)
-		
-		var tangent: PackedFloat32Array = FuncGodotUtil.get_face_tangent(face)
-		
-		# convert into OpenGL coordinates
-		for i in face.vertices.size():
-			face.tangents.append(tangent[1]) # Y
-			face.tangents.append(tangent[2]) # Z
-			face.tangents.append(tangent[0]) # X
-			face.tangents.append(tangent[3]) # W
-	return
+		generate_face_geometry(brush, face_index, vertex_merge_distance)
 
-func generate_entity_vertices(entity_index: int) -> void:
+func generate_entity_geometry(entity_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
 	for brush_index in entity.brushes.size():
-		generate_brush_vertices(entity_index, brush_index)
+		generate_brush_geometry(entity_index, brush_index)
 
 func determine_entity_origins(entity_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
@@ -395,6 +513,7 @@ func generate_entity_surfaces(entity_index: int) -> void:
 		arrays[Mesh.ARRAY_TANGENT] 	= PackedFloat32Array()
 		arrays[Mesh.ARRAY_TEX_UV] 	= PackedVector2Array()
 		arrays[Mesh.ARRAY_INDEX] 	= PackedInt32Array()
+		arrays[Mesh.ARRAY_COLOR]	= PackedColorArray()
 		
 		# Begin fresh index offset for this subarray
 		var index_offset: int = 0
@@ -434,7 +553,7 @@ func generate_entity_surfaces(entity_index: int) -> void:
 					# Opposite planes
 					if !(face.plane.normal*-1.0).is_equal_approx(face2.plane.normal):
 						continue;
-
+					
 					# Check for faces that share all their vertices.
 					var all_verts_in_face := true
 					for vert in face.vertices:
@@ -444,7 +563,7 @@ func generate_entity_surfaces(entity_index: int) -> void:
 					if all_verts_in_face:
 						remove_face = true
 						break
-		
+					
 					# Check if all vertices of Face1 intersect with any triangle of face 2
 					# If they do, then Face 1 is entirely overlapped on Face 2 and we can remove Face 1
 					var all_verts_in_face2 := true
@@ -534,6 +653,8 @@ func generate_entity_surfaces(entity_index: int) -> void:
 				
 				for j in 4:
 					arrays[ArrayMesh.ARRAY_TANGENT].append(face.tangents[(i * 4) + j])
+				
+				arrays[ArrayMesh.ARRAY_COLOR].append(face.colors[i])
 			
 			# Create offset indices for the visual mesh
 			var op_shift_index: Callable = (func(a: int) -> int: return a + index_offset)
@@ -637,8 +758,8 @@ func build(build_flags: int, entities: Array[_EntityData]) -> Error:
 	texture_sizes = texture_map[1]
 	
 	var task_id: int
-	declare_step.emit("Generating brush vertices")
-	task_id = WorkerThreadPool.add_group_task(generate_entity_vertices, entity_count, -1, false, "Generate Brush Vertices")
+	declare_step.emit("Generating brush geometry")
+	task_id = WorkerThreadPool.add_group_task(generate_entity_geometry, entity_count, -1, false, "Generate Brush Geometry")
 	WorkerThreadPool.wait_for_group_task_completion(task_id)
 	
 	declare_step.emit("Determining solid entity origins")

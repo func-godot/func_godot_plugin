@@ -376,19 +376,18 @@ static func get_valve_tangent(u: Vector3, v: Vector3, normal: Vector3) -> Packed
 	var v_sign: float = -signf(normal.cross(u_axis).dot(v_axis))
 	return [u_axis.x, u_axis.y, u_axis.z, v_sign]
 
-	# NOTE: we may still need to orthonormalize tangents. Just in case, here's a rough outline.
-	#var tangent: Vector3 = u.normalized() 
-	#tangent = (tangent - normal * normal.dot(tangent)).normalized()
-	#
-	## in the case of parallel U or V axes to planar normal, reconstruct the tangent
-	#if tangent.length_squared() < 0.01:
-	#	if absf(normal.y) < 0.9:
-	#		tangent = Vector3.UP.cross(normal)
-	#	else:
-	#		tangent = Vector3.RIGHT.cross(normal)
-	#
-	#tangent = tangent.normalized()
-	#return [tangent.x, tangent.y, tangent.z, -signf(normal.cross(tangent).dot(v.normalized))]
+## see builddisp.cpp at CCoreDispInfo::GenerateDispSurfTangetSpaces
+# CHEKME: This is untested and should be before a proper release!
+static func get_displacement_tangent(u: Vector3, v: Vector3, normal: Vector3, plane_normal: Vector3) -> PackedFloat32Array:
+	var t := v.normalized()
+	var s := normal.cross(t).normalized()
+
+	t = s.cross(normal).normalized()
+
+	if plane_normal.dot(u.cross(v)) > 0.0:
+		s = -s
+	
+	return [s.x, s.y, s.z, -signf(normal.cross(s).dot(t))]
 
 ## Returns the tangent calculated from the original id Standard UV format.
 static func get_quake_tangent(normal: Vector3, uv_y_scale: float, uv_rotation: float) -> PackedFloat32Array:
@@ -415,11 +414,11 @@ static func get_quake_tangent(normal: Vector3, uv_y_scale: float, uv_rotation: f
 	u_axis = u_axis.rotated(normal, deg_to_rad(-uv_rotation) * v_sign)
 	return [u_axis.x, u_axis.y, u_axis.z, v_sign]
 
-static func get_face_tangent(face: FuncGodotData.FaceData) -> PackedFloat32Array:
+static func get_face_tangent(face: FuncGodotData.FaceData, normal: Vector3) -> PackedFloat32Array:
 	if face.uv_axes.size() >= 2:
-		return get_valve_tangent(face.uv_axes[0], face.uv_axes[1], face.plane.normal)
+		return get_valve_tangent(face.uv_axes[0], face.uv_axes[1], normal)
 	else:
-		return get_quake_tangent(face.plane.normal, face.uv.get_scale().y, face.uv.get_rotation())
+		return get_quake_tangent(normal, face.uv.get_scale().y, face.uv.get_rotation())
 
 #endregion
 
