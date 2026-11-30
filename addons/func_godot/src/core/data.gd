@@ -173,9 +173,14 @@ class BrushData extends RefCounted:
 class PatchData extends RefCounted:
 	## Local path to the texture without the extension, relative to the FuncGodotMap node's settings' base texture directory.
 	var texture: String
-	var size: PackedInt32Array
+	## Control points array dimensions. X = width = row, Y = height = column.
+	var size: Vector2i = Vector2i.ZERO
+	## Control points array. These aren't the vertices of the patch mesh but rather control points that generate quadratic bezier curves.
 	var points: PackedVector3Array
+	## UV coordinates from the PatchDef's Control Points data.
 	var uvs: PackedVector2Array
+	## Generated normals from [member FuncGodotData.PatchData.points].
+	var normals: PackedVector3Array
 
 ## Data struct representing a TrenchBroom Group, TrenchBroom Layer, or Valve VisGroup. 
 ## Generated during the parsing stage and utilized during both parsing and entity assembly stages.

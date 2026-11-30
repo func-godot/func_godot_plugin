@@ -527,7 +527,7 @@ func _parse_quake_map(map_data: PackedStringArray, map_settings: FuncGodotMapSet
 			if line.begins_with("("):
 				line = line.replace("( ","")
 				# Retrieve patch control points
-				if patch.size:
+				if patch.size != Vector2i.ZERO:
 					var tokens: PackedStringArray = line.replace("(", "").split(" )", false)
 					for i in tokens.size():
 						var subtokens: PackedFloat64Array = tokens[i].split_floats(" ", false)
@@ -536,9 +536,7 @@ func _parse_quake_map(map_data: PackedStringArray, map_settings: FuncGodotMapSet
 				# Retrieve patch size
 				else:
 					var tokens: PackedStringArray = line.replace(")","").split(" ", false)
-					patch.size.resize(tokens.size())
-					for i in tokens.size():
-						patch.size[i] = tokens[i].to_int()
+					patch.size = Vector2i(tokens[0].to_int(), tokens[1].to_int())
 			# Retrieve patch texture
 			elif not line.begins_with(")"):
 				patch.texture = line.replace("\"","")

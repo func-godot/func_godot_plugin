@@ -83,8 +83,94 @@ func get_triangle_indices(width: int, height: int) -> Array[int]:
 			indices.append(col + (row + 1) * width)      
 	return indices
 
-func create_patch_mesh(data: Array[_PatchData], mesh: Mesh):
-	return
+func generate_patch_mesh_normals(patch: _PatchData) -> void:
+	patch.normals.clear()
+	
+	var wrap_width: bool = false
+	var wrap_height: bool = false
+	
+	for i in range(patch.size.y):
+		var delta: Vector3 = patch.points[i] - patch.points[-1 - patch.size.y + i]
+		if delta.length() > 1.0:
+			if i == patch.size.y:
+				wrap_width = true
+			break
+	
+	for i in range(patch.size.x):
+		var delta: Vector3 = patch.points[i * patch.size.y] - patch.points[-1]
+		if delta.length() > 1.0:
+			if i == patch.size.x:
+				wrap_height = true
+			break
+	
+	var around: PackedVector3Array
+	around.resize(8)
+	var good: Array[bool]
+	good.resize(8)
+	const neighbors: Array[Vector2i] = [Vector2i(0,1), Vector2i(1,1), Vector2i(1,0), Vector2i(1,-1), Vector2i(0,-1), Vector2i(-1,-1), Vector2i(-1,0), Vector2i(-1,1)]
+	
+	for i in range(patch.size.x):
+		for j in range(patch.size.y):
+			var count: int = 0
+			var base: Vector3 = patch.points[i * patch.size.y + j]
+			
+			for k in range(8):
+				around[k] = Vector3.ZERO
+				good[k] = false
+				for dist in range(1, 4):
+					var x: int = i + neighbors[k].x * dist
+					var y: int = j + neighbors[k].y * dist
+					
+					if wrap_width:
+						if x < 0:
+							x = patch.size.x - 1 + x
+						elif x >= patch.size.x:
+							x = 1 + x - patch.size.x
+					
+					if wrap_height:
+						if y < 0:
+							y = patch.size.y - 1 + y
+						elif y >= patch.size.y:
+							y = 1 + y - patch.size.y
+					
+					if x < 0 or x >= patch.size.x or y < 0 or y >= patch.size.y:
+						break	# Edge of patch
+					
+					var temp: Vector3 = patch.points[x * patch.size.y + y] - base
+					temp = temp.normalized()
+					if temp == Vector3.ZERO:
+						continue	# Degenerate edge, get more dist
+					else:
+						good[k] = true
+						around[k] = temp
+						break
+			
+			var sum: Vector3 = Vector3.ZERO
+			for k in range(8):
+				if not good[k] or not (int(good[k + 1]) & 7):
+					continue	# Didn't get two points
+				
+				var normal: Vector3 = around[(k + 1) & 7].cross(around[k])
+				normal = normal.normalized()
+				if normal == Vector3.ZERO:
+					continue
+				
+				sum = normal + sum
+				count += 1
+			
+			if count == 0:
+				# Bad normal
+				count = 1
+			
+			patch.normals.append(sum.normalized())
+
+func generate_patch_mesh_geometry(entity_index: int, patch_index: int):
+	var entity: _EntityData = entity_data[entity_index]
+	var patch: _PatchData = entity.patches[patch_index]
+	var vertex_merge_distance: float = entity.properties.get(map_settings.vertex_merge_distance_property, 0.0) as float
+	
+	generate_patch_mesh_normals(patch)
+	
 
 #endregion
 
@@ -144,74 +230,74 @@ func generate_face_geometry(brush: _BrushData, face_index: int, vertex_merge_dis
 		
 		var edge_length: int = disp_info.edge_length
 		var disp_size: int = edge_length * edge_length
-
+		
 		face.normals.resize(disp_size)
 		face.vertices.resize(disp_size)
 		face.tangents.resize(disp_size * 4)
 		face.colors.resize(disp_size)
-
+		
 		for r in range(edge_length):
 			for c in range(edge_length):
 				var h: Vector3 = p1.lerp(p2, inverse_lerp(0, edge_length - 1, r))
 				var v: Vector3 = p3.lerp(p4, inverse_lerp(0, edge_length - 1, r))
 				var position: Vector3 = h.lerp(v, inverse_lerp(0, edge_length - 1, c))
 				var index: int = (r * edge_length) + c
-
+				
 				var field_normal: Vector3 = disp_info.normals[index]
 				var height: Vector3 = field_normal * disp_info.distances[index]
 				var offset: Vector3 = disp_info.offsets[index]
-
+				
 				# CHECKME: Source adds elevation along the plane normal, and never actually reads offset_normals (?)
 				#var height_offset: Vector3 = disp_info.offset_normals[index] * disp_info.elevation
 				var height_offset: Vector3 = face.plane.normal * disp_info.elevation
-
+				
 				# Final actual vertex position: true position + field normal + offset + plane normal * elevation
 				var vertex: Vector3 = position + height + offset + height_offset
 				face.vertices[index] = vertex
-					
+				
 				var vertex_color: Color = default_vertex_color
 				vertex_color[texture_blend_channel] = disp_info.alphas[index]
 				face.colors[index] = vertex_color
-
+		
 		# Compute actual vertex normals with the vertex information
 		# See CCoreDispInfo::CalcNormalFromEdges in the Source SDK builddisp.cpp
 		# https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/public/builddisp.cpp#L1732
-
+		
 		var get_vertex := func(row: int, col: int) -> Vector3: return face.vertices[col * edge_length + row]
 		var op_cross_norm := func(a: Vector3, b: Vector3) -> Vector3: return b.cross(a).normalized()
-
+		
 		var is_edge: Array[bool] = [false, false, false, false]
-
+		
 		for col in edge_length:
 			for row in edge_length:
 				is_edge[0] = row - 1 >= 0
 				is_edge[1] = col + 1 <= edge_length - 1
 				is_edge[2] = row + 1 <= edge_length - 1
 				is_edge[3] = col - 1 >= 0
-
+				
 				var p: Vector3 = get_vertex.call(row, col)
 				var accum := Vector3.ZERO
 				var count: int = 0
-
+				
 				if is_edge[1] and is_edge[2]:
 					var b: Vector3 = get_vertex.call(row + 1, col)
 					accum += op_cross_norm.call(get_vertex.call(row, col + 1) - p, b - p)
 					accum += op_cross_norm.call(get_vertex.call(row, col + 1) - b, get_vertex.call(row + 1, col + 1) - b)
 					count += 2
-
+				
 				if is_edge[0] and is_edge[1]:
 					var b: Vector3 = get_vertex.call(row - 1, col)
 					accum += op_cross_norm.call(get_vertex.call(row - 1, col + 1) - b, p - b)
 					accum += op_cross_norm.call(get_vertex.call(row - 1, col + 1) - p, get_vertex.call(row, col + 1) - p)
 					count += 2
-
+				
 				if is_edge[0] and is_edge[3]:
 					var b1: Vector3 = get_vertex.call(row - 1, col - 1)
 					var b2: Vector3 = get_vertex.call(row, col - 1)
 					accum += op_cross_norm.call(get_vertex.call(row - 1, col) - b1, b2 - b1)
 					accum += op_cross_norm.call(get_vertex.call(row - 1, col) - b2, p - b2)
 					count += 2
-
+				
 				if is_edge[2] and is_edge[3]:
 					var b1: Vector3 = get_vertex.call(row, col - 1)
 					var b2: Vector3 = get_vertex.call(row + 1, col - 1)
@@ -220,7 +306,7 @@ func generate_face_geometry(brush: _BrushData, face_index: int, vertex_merge_dis
 					count += 2
 				
 				face.normals[col * edge_length + row] = accum / float(count)
-
+		
 		# Tangents rely on corrected normal generation and must be performed after that is populated 
 		for i in disp_size:
 			var tangent: PackedFloat32Array = FuncGodotUtil.get_displacement_tangent(
@@ -229,7 +315,7 @@ func generate_face_geometry(brush: _BrushData, face_index: int, vertex_merge_dis
 				face.normals[i],
 			 	face.plane.normal
 			)
-
+			
 			var tangent_index: int = i * 4
 			face.tangents[tangent_index] 	 = tangent[1] # Y
 			face.tangents[tangent_index + 1] = tangent[2] # Z
@@ -280,6 +366,8 @@ func generate_entity_geometry(entity_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
 	for brush_index in entity.brushes.size():
 		generate_brush_geometry(entity_index, brush_index)
+	for patch_index in entity.patches.size():
+		generate_patch_mesh_geometry(entity_index, patch_index)
 
 func determine_entity_origins(entity_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
