@@ -23,7 +23,7 @@ func build_fgd_text(property_name: String, target_editor: FuncGodotFGDFile.FuncG
 		s += " : \"" + description + "\""
 	if default_value:
 		if description.is_empty():
-			s += "\"\" : "
+			s += " : \"\""
 		match typeof(default_value):
 			TYPE_INT: s += " : " + String.num(default_value, 0)
 			TYPE_STRING: s += " : \"" + default_value + "\""
