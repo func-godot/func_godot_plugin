@@ -398,7 +398,7 @@ func _parse_quake_map(map_data: PackedStringArray, map_settings: FuncGodotMapSet
 				else:
 					ent.patches.append(patch)
 					patch = null
-			else:
+			elif ent:
 				# TrenchBroom layers and groups
 				if ent.properties["classname"] == "func_group" and ent.properties.has("_tb_type"):
 					# Merge TB Group / Layer structural brushes with worldspawn

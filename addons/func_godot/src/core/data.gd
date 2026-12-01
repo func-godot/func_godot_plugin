@@ -7,6 +7,7 @@ class_name FuncGodotData
 ## All data structs extend from [RefCounted], therefore all data is passed by reference.
 ## [br][br]
 ## [FuncGodotData.FaceData][br]
+## [FuncGodotData.DisplacementData][br]
 ## [FuncGodotData.BrushData][br]
 ## [FuncGodotData.PatchData][br]
 ## [FuncGodotData.GroupData][br]
@@ -179,6 +180,8 @@ class PatchData extends RefCounted:
 	var points: PackedVector3Array
 	## UV coordinates from the PatchDef's Control Points data.
 	var uvs: PackedVector2Array
+	## Generated vertices from [member FuncGodotData.PatchData.points].
+	var vertices: PackedVector3Array
 	## Generated normals from [member FuncGodotData.PatchData.points].
 	var normals: PackedVector3Array
 

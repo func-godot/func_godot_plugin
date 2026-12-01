@@ -83,23 +83,52 @@ func get_triangle_indices(width: int, height: int) -> Array[int]:
 			indices.append(col + (row + 1) * width)      
 	return indices
 
-func generate_patch_mesh_normals(patch: _PatchData) -> void:
-	patch.normals.clear()
+const MIN_PATCH_SIZE: int = 3
+const MAX_PATCH_SIZE: int = 16
+
+## Returns approximated points on a curve from a [FuncGodotData.PatchData].
+func get_patch_mesh_curve(patch: _PatchData) -> PackedVector3Array:
+	# Adaptation of PutMeshOnCurve in q3map/mesh.c
+	# https://github.com/id-Software/Quake-III-Arena/blob/master/q3map/mesh.c#L257
+	var width: int = patch.size.x
+	var height: int = patch.size.y
+	var vertices: PackedVector3Array = patch.points.duplicate()
+	
+	# Put all the approximating points on the vertices
+	for i in range(width):
+		for j in range(1, height, 2):
+			for l in range(3):
+				var prev: float = (vertices[j * width + i][l] + vertices[(j + 1) * width + i][l]) * 0.5
+				var next: float = (vertices[j * width + i][l] + vertices[(j - 1) * width + i][l]) * 0.5
+				vertices[j * width + 1][l] = (prev + next) * 0.5
+	
+	for j in range(height):
+		for i in range(1, width, 2):
+			for l in range(3):
+				var prev: float = (vertices[j * width + i][l] + vertices[j * width + i + 1][l]) * 0.5
+				var next: float = (vertices[j * width + i][l] + vertices[j * width + i - 1][l]) * 0.5
+				vertices[j * width + i][l] = (prev + next) * 0.5
+	
+	return vertices
+
+## Generates the [member FuncGodotData.PatchData.normals] array from a [PackedVector3Array].
+func generate_patch_mesh_normals(patch: _PatchData, vertices: PackedVector3Array) -> void:
+	# Adaptation of void MakeMeshNormals in q3map/mesh.c
+	# https://github.com/id-Software/Quake-III-Arena/blob/master/q3map/mesh.c#L147
+	var width: int = patch.size.x
+	var height: int = patch.size.y
 	
 	var wrap_width: bool = false
-	var wrap_height: bool = false
-	
-	for i in range(patch.size.y):
-		var delta: Vector3 = patch.points[i] - patch.points[-1 - patch.size.y + i]
-		if delta.length() > 1.0:
-			if i == patch.size.y:
+	for i in range(height):
+		if (vertices[i * width] - vertices[i * width + width - 1]).length() > 1.0:
+			if i == height:
 				wrap_width = true
 			break
 	
-	for i in range(patch.size.x):
-		var delta: Vector3 = patch.points[i * patch.size.y] - patch.points[-1]
-		if delta.length() > 1.0:
-			if i == patch.size.x:
+	var wrap_height: bool = false
+	for i in range(width):
+		if (vertices[i] - vertices[i + (height - 1) * width]).length() > 1.0:
+			if (i == width):
 				wrap_height = true
 			break
 	
@@ -108,38 +137,32 @@ func generate_patch_mesh_normals(patch: _PatchData) -> void:
 	var good: Array[bool]
 	good.resize(8)
 	const neighbors: Array[Vector2i] = [Vector2i(0,1), Vector2i(1,1), Vector2i(1,0), Vector2i(1,-1), Vector2i(0,-1), Vector2i(-1,-1), Vector2i(-1,0), Vector2i(-1,1)]
-	
-	for i in range(patch.size.x):
-		for j in range(patch.size.y):
-			var count: int = 0
-			var base: Vector3 = patch.points[i * patch.size.y + j]
-			
+	for i in range(width):
+		for j in range(height):
 			for k in range(8):
 				around[k] = Vector3.ZERO
 				good[k] = false
+				
 				for dist in range(1, 4):
 					var x: int = i + neighbors[k].x * dist
 					var y: int = j + neighbors[k].y * dist
-					
 					if wrap_width:
 						if x < 0:
-							x = patch.size.x - 1 + x
-						elif x >= patch.size.x:
-							x = 1 + x - patch.size.x
-					
+							x = width - 1 + x
+						elif x >= width:
+							x = 1 + x - width
 					if wrap_height:
 						if y < 0:
-							y = patch.size.y - 1 + y
-						elif y >= patch.size.y:
-							y = 1 + y - patch.size.y
+							y = height - 1 + y
+						elif y >= height:
+							y = 1 + y - height
 					
-					if x < 0 or x >= patch.size.x or y < 0 or y >= patch.size.y:
+					if x < 0 or x >= width or y < 0 or y >= height:
 						break	# Edge of patch
 					
-					var temp: Vector3 = patch.points[x * patch.size.y + y] - base
-					temp = temp.normalized()
-					if temp == Vector3.ZERO:
-						continue	# Degenerate edge, get more dist
+					var temp: Vector3 = (vertices[y * width + x] - vertices[j * width + 1]).normalized()
+					if temp.length_squared() == 0.0:
+						continue	# Degenerate edge, get more distance
 					else:
 						good[k] = true
 						around[k] = temp
@@ -147,30 +170,22 @@ func generate_patch_mesh_normals(patch: _PatchData) -> void:
 			
 			var sum: Vector3 = Vector3.ZERO
 			for k in range(8):
-				if not good[k] or not (int(good[k + 1]) & 7):
+				if !good[k] or !good[(k + 1) & 7]:
 					continue	# Didn't get two points
-				
-				var normal: Vector3 = around[(k + 1) & 7].cross(around[k])
-				normal = normal.normalized()
-				if normal == Vector3.ZERO:
+				var normal: Vector3 = around[(k + 1) & 7].cross(around[k]).normalized()
+				if normal.length_squared() == 0.0:
 					continue
-				
-				sum = normal + sum
-				count += 1
-			
-			if count == 0:
-				# Bad normal
-				count = 1
+				sum += normal
 			
 			patch.normals.append(sum.normalized())
 
-func generate_patch_mesh_geometry(entity_index: int, patch_index: int):
-	var entity: _EntityData = entity_data[entity_index]
-	var patch: _PatchData = entity.patches[patch_index]
-	var vertex_merge_distance: float = entity.properties.get(map_settings.vertex_merge_distance_property, 0.0) as float
-	
-	generate_patch_mesh_normals(patch)
-	
+func generate_patch_mesh_geometry(entity: _EntityData) -> void:
+	for patch in entity.patches:
+		# To make valid normals for patches with degenerate edges, 
+		# we need to make a copy of the mesh points and put the approximating points onto the curve.
+		var curve: PackedVector3Array = get_patch_mesh_curve(patch)
+		generate_patch_mesh_normals(patch, curve)
+		
 
 #endregion
 
@@ -184,7 +199,7 @@ func generate_base_winding(plane: Plane) -> PackedVector3Array:
 	var forward: Vector3 = right.cross(plane.normal).normalized()
 	var centroid: Vector3 = plane.get_center()
 
-	# construct oversized square on the plane to clip against
+	# Construct oversized square on the plane to clip against
 	var winding := PackedVector3Array()
 	var h: float = hyperplane_size
 	winding.append(centroid + (right *  h) + (forward *  h))
@@ -354,20 +369,18 @@ func generate_face_geometry(brush: _BrushData, face_index: int, vertex_merge_dis
 	face.colors.resize(face.vertices.size())
 	face.colors.fill(default_vertex_color)
 
-func generate_brush_geometry(entity_index: int, brush_index: int) -> void:
-	var entity: _EntityData = entity_data[entity_index]
-	var brush: _BrushData = entity.brushes[brush_index]
+func generate_brush_geometry(entity: _EntityData) -> void:
 	var vertex_merge_distance: float = entity.properties.get(map_settings.vertex_merge_distance_property, 0.0) as float
-	
-	for face_index in brush.faces.size():
-		generate_face_geometry(brush, face_index, vertex_merge_distance)
+	for brush in entity.brushes:
+		for face_index in brush.faces.size():
+			generate_face_geometry(brush, face_index, vertex_merge_distance)
+
+#endregion
 
 func generate_entity_geometry(entity_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
-	for brush_index in entity.brushes.size():
-		generate_brush_geometry(entity_index, brush_index)
-	for patch_index in entity.patches.size():
-		generate_patch_mesh_geometry(entity_index, patch_index)
+	generate_brush_geometry(entity)
+	generate_patch_mesh_geometry(entity)
 
 func determine_entity_origins(entity_index: int) -> void:
 	var entity: _EntityData = entity_data[entity_index]
@@ -517,8 +530,6 @@ func smooth_entity_vertices(entity_index: int) -> void:
 			var index: int = vertex_group.face_indices[i]
 			face.normals[index] = smoothed_normals[i]
 	return
-
-#endregion
 
 func get_plane_lookup_key(plane: Plane) -> Vector4i:
 	# I don't think this constant needs to be exposed, but it avoids floating point errors
