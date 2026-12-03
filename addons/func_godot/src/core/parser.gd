@@ -11,6 +11,7 @@ const _GroupData			:= FuncGodotData.GroupData
 const _EntityData			:= FuncGodotData.EntityData
 const _BrushData			:= FuncGodotData.BrushData
 const _PatchData			:= FuncGodotData.PatchData
+const _PatchVertex			:= FuncGodotData.PatchData.Vertex
 const _DisplacementData		:= FuncGodotData.DisplacementData
 const _FaceData				:= FuncGodotData.FaceData
 const _ParseData			:= FuncGodotData.ParseData
@@ -531,8 +532,10 @@ func _parse_quake_map(map_data: PackedStringArray, map_settings: FuncGodotMapSet
 					var tokens: PackedStringArray = line.replace("(", "").split(" )", false)
 					for i in tokens.size():
 						var subtokens: PackedFloat64Array = tokens[i].split_floats(" ", false)
-						patch.points.append(Vector3(subtokens[0], subtokens[1], subtokens[2]))
-						patch.uvs.append(Vector2(subtokens[3], subtokens[4]))
+						var vertex: _PatchVertex = _PatchVertex.new()
+						vertex.xyz = Vector3(subtokens[0], subtokens[1], subtokens[2])
+						vertex.uv = Vector2(subtokens[3], subtokens[4])
+						patch.vertices.append(vertex)
 				# Retrieve patch size
 				else:
 					var tokens: PackedStringArray = line.replace(")","").split(" ", false)

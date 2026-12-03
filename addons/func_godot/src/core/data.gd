@@ -172,18 +172,44 @@ class BrushData extends RefCounted:
 
 ## Data struct representing a patch def entity.
 class PatchData extends RefCounted:
+	## Data struct representing a patch mesh vertex
+	class Vertex extends RefCounted:
+		var xyz: Vector3
+		var uv: Vector2
+		var normal: Vector3
+		var color: Color
+		
+		func lerp_vertex(b: Vertex, t: float) -> Vertex:
+			var out: Vertex = Vertex.new()
+			out.xyz = xyz.lerp(b.xyz, t)
+			out.uv = uv.lerp(b.uv, t)
+			#out.normal = normal.lerp(b.normal, t)	# Quake 3 code doesn't seem to lerp this for some reason?
+			out.color = color.lerp(b.color, t)		# Quake 3 code actually bit shifts each value 1 bit to the right, but we probably don't want that
+			return out
+		
+		func duplicate() -> Vertex:
+			var out: Vertex = Vertex.new()
+			out.xyz = xyz
+			out.uv = uv
+			out.normal = normal
+			out.color = color
+			return out
+	
 	## Local path to the texture without the extension, relative to the FuncGodotMap node's settings' base texture directory.
 	var texture: String
 	## Control points array dimensions. X = width = row, Y = height = column.
 	var size: Vector2i = Vector2i.ZERO
-	## Control points array. These aren't the vertices of the patch mesh but rather control points that generate quadratic bezier curves.
-	var points: PackedVector3Array
-	## UV coordinates from the PatchDef's Control Points data.
-	var uvs: PackedVector2Array
-	## Generated vertices from [member FuncGodotData.PatchData.points].
-	var vertices: PackedVector3Array
-	## Generated normals from [member FuncGodotData.PatchData.points].
-	var normals: PackedVector3Array
+	## [Array] of [FuncGodotData.PatchData.Vertex].
+	var vertices: Array[Vertex]
+	
+	func duplicate() -> PatchData:
+		var out: PatchData = PatchData.new()
+		out.texture = texture
+		out.size = size
+		out.vertices.resize(vertices.size())
+		for i in range(vertices.size()):
+			out.vertices[i] = vertices[i].duplicate()
+		return out
 
 ## Data struct representing a TrenchBroom Group, TrenchBroom Layer, or Valve VisGroup. 
 ## Generated during the parsing stage and utilized during both parsing and entity assembly stages.

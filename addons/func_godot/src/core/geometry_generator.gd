@@ -14,6 +14,7 @@ const _GroupData		:= FuncGodotData.GroupData
 const _EntityData 		:= FuncGodotData.EntityData
 const _BrushData 		:= FuncGodotData.BrushData
 const _PatchData 		:= FuncGodotData.PatchData
+const _PatchVertex		:= FuncGodotData.PatchData.Vertex
 const _FaceData 		:= FuncGodotData.FaceData
 const _VertexGroupData	:= FuncGodotData.VertexGroupData
 const _DisplacementData	:= FuncGodotData.DisplacementData
@@ -92,7 +93,10 @@ func get_patch_mesh_curve(patch: _PatchData) -> PackedVector3Array:
 	# https://github.com/id-Software/Quake-III-Arena/blob/master/q3map/mesh.c#L257
 	var width: int = patch.size.x
 	var height: int = patch.size.y
-	var vertices: PackedVector3Array = patch.points.duplicate()
+	var vertices: PackedVector3Array
+	vertices.resize(patch.vertices.size())
+	for i in range(vertices.size()):
+		vertices[i] = patch.vertices[i].xyz
 	
 	# Put all the approximating points on the vertices
 	for i in range(width):
@@ -177,7 +181,168 @@ func generate_patch_mesh_normals(patch: _PatchData, vertices: PackedVector3Array
 					continue
 				sum += normal
 			
-			patch.normals.append(sum.normalized())
+			patch.vertices[j * width + i].normal = sum.normalized()
+
+const MAX_EXPANDED_AXIS: int = 128
+func subdivide_patch_mesh(patch: _PatchData, max_error: float, min_length: float) -> _PatchData:
+	var width: int = patch.size.x
+	var height: int = patch.size.y
+	
+	var expand: Array[Array]
+	expand.resize(MAX_EXPANDED_AXIS)
+	for i in range(MAX_EXPANDED_AXIS):
+		var verts: Array[_PatchVertex]
+		verts.resize(MAX_EXPANDED_AXIS)
+		expand[i] = verts
+	
+	for i in range(width):
+		for j in range(height):
+			expand[j][i] = patch.vertices[j * width + i].duplicate()
+	
+	var original_heights: PackedInt32Array
+	original_heights.resize(MAX_EXPANDED_AXIS)
+	for i in range(height):
+		original_heights[i] = i
+	
+	var original_widths: PackedInt32Array
+	original_widths.resize(MAX_EXPANDED_AXIS)
+	for i in range(width):
+		original_widths[i] = i
+	
+	var prev_xyz: Vector3
+	var next_xyz: Vector3
+	var mid_xyz: Vector3
+	
+	# Horizontal subdivisions
+	for j in range(0, width - 2, 2):
+		# Check subdivided midpoints against control points
+		var i: int = 0
+		while i < height:
+			prev_xyz = (expand[i][j+1] as _PatchVertex).xyz - (expand[i][j] as _PatchVertex).xyz
+			next_xyz = (expand[i][j+2] as _PatchVertex).xyz - (expand[i][j+1] as _PatchVertex).xyz
+			mid_xyz = ((expand[i][j] as _PatchVertex).xyz + (expand[i][j+1] as _PatchVertex).xyz * 2.0 + (expand[i][j+2] as _PatchVertex).xyz) * 0.25
+			
+			# If the span length is too long, force a subdivision
+			if prev_xyz.length() > min_length or next_xyz.length() > min_length:
+				break
+			
+			# See if this midpoint is off far enough to subdivide
+			if ((expand[i][j+1] as _PatchData).xyz - mid_xyz).length() > max_error:
+				break
+			
+			i += 1
+		
+		if width + 2 >= MAX_EXPANDED_AXIS:
+			break	# Can't subdivide anymore
+		
+		if i == height:
+			continue	# Didn't need subdivision
+		
+		# Insert two columns and replace the peak
+		width += 2
+		
+		for k in range(width - 1, j +3, -1):
+			original_widths[k] = original_widths[k-2]
+		original_widths[j+3] = original_widths[j+1]
+		original_widths[j+2] = original_widths[j+1]
+		original_widths[j+1] = original_widths[j]
+		
+		i = 0
+		while i < height:
+			var prev: _PatchVertex = (expand[i][j] as _PatchVertex).lerp_vertex((expand[i][j+1] as _PatchVertex), 0.5)
+			var next: _PatchVertex = (expand[i][j+1] as _PatchVertex).lerp_vertex((expand[i][j+2] as _PatchVertex), 0.5)
+			var mid: _PatchVertex = prev.lerp_vertex(next, 0.5)
+			
+			for k in range(width - 1, j + 3, -1):
+				expand[i][k] = expand[i][k-2]
+			expand[i][j+1] = prev
+			expand[i][j+2] = mid
+			expand[i][j+3] = next
+			
+			i += 1
+		
+		# Back up and recheck this set again, it may need more subdivision
+		j -= 2
+	
+	# Vertical subdivisions
+	for j in range(0, height - 2, 2):
+		# Check subdivided midpoints against control points
+		var i: int = 0
+		while i < width:
+			prev_xyz = (expand[j+1][i] as _PatchVertex).xyz - (expand[j][i] as _PatchVertex).xyz
+			next_xyz = (expand[j+2][i] as _PatchVertex).xyz - (expand[j+1][i] as _PatchVertex).xyz
+			mid_xyz = ((expand[j][i] as _PatchVertex).xyz + (expand[j+1][i] as _PatchVertex).xyz * 2.0 + (expand[j+2][i] as _PatchVertex).xyz) * 0.25
+			
+			# If the span length is too long, force a subdivision
+			if prev_xyz.length() > min_length or next_xyz.length() > min_length:
+				break
+			
+			# See if this midpoint is off far enough to subdivide
+			if ((expand[i][j+1] as _PatchData).xyz - mid_xyz).length() > max_error:
+				break
+			
+			i += 1
+		
+		if height + 2 >= MAX_EXPANDED_AXIS:
+			break	# Can't subdivide anymore
+		
+		if i == width:
+			continue	# Didn't need subdivision
+		
+		# Insert two columns and replace the peak
+		height += 2
+		
+		for k in range(height - 1, j + 3, -1):
+			original_heights[k] = original_heights[k-2]
+		original_heights[j+3] = original_heights[j+1]
+		original_heights[j+2] = original_heights[j+1]
+		original_heights[j+1] = original_heights[j]
+		
+		i = 0
+		while i < width:
+			var prev: _PatchVertex = (expand[j][i] as _PatchVertex).lerp_vertex((expand[j+1][i] as _PatchVertex), 0.5)
+			var next: _PatchVertex = (expand[j+1][i] as _PatchVertex).lerp_vertex((expand[j+2][i] as _PatchVertex), 0.5)
+			var mid: _PatchVertex = prev.lerp_vertex(next, 0.5)
+			
+			for k in range(height - 1, j + 3, -1):
+				expand[k][i] = expand[k-2][i]
+			expand[j+1][i] = prev
+			expand[j+2][i] = mid
+			expand[j+3][i] = next
+			
+			i += 1
+		
+		# Back up and recheck this set again, it may need more subdivision
+		j -= 2
+	
+	# Collapse the verts
+	var out: _PatchData = _PatchData.new()
+	out.size = Vector2i(width, height)
+	out.vertices.resize(width * height)
+	for i in range(width):
+		for j in range(height):
+			out.vertices[j * width + i] = (expand[j][i] as _PatchVertex)
+	return out
+
+const SUBDIVISION_LIMIT: float = 8.0
+func filter_patch_surface(patch: _PatchData) -> void:
+	var subdivided_patch: _PatchData = subdivide_patch_mesh(patch, SUBDIVISION_LIMIT, 32)
+	
+	var width: int = subdivided_patch.size.x
+	var height: int = subdivided_patch.size.y
+	var winding: Array[PackedVector3Array]
+	for i in range(width -1):
+		for j in range(height - 1):
+			var w1: PackedVector3Array = PackedVector3Array()
+			w1.append(subdivided_patch.vertices[j * width + i].xyz)
+			w1.append(subdivided_patch.vertices[j * width + i + 1].xyz)
+			w1.append(subdivided_patch.vertices[(j+1) * width + i].xyz)
+			winding.append(w1)
+			var w2: PackedVector3Array = PackedVector3Array()
+			w2.append(subdivided_patch.vertices[j * width + i + 1].xyz)
+			w2.append(subdivided_patch.vertices[(j+1) * width + i + 1].xyz)
+			w2.append(subdivided_patch.vertices[(j+1) * width + i].xyz)
+			winding.append(w2)
 
 func generate_patch_mesh_geometry(entity: _EntityData) -> void:
 	for patch in entity.patches:
@@ -185,7 +350,7 @@ func generate_patch_mesh_geometry(entity: _EntityData) -> void:
 		# we need to make a copy of the mesh points and put the approximating points onto the curve.
 		var curve: PackedVector3Array = get_patch_mesh_curve(patch)
 		generate_patch_mesh_normals(patch, curve)
-		
+		filter_patch_surface(patch)
 
 #endregion
 
