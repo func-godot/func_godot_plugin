@@ -230,15 +230,17 @@ func generate_point_entity_node(node: Node, node_name: String, properties: Dicti
 		var origin_vec: Vector3 = Vector3.ZERO
 		var origin_prop = properties['origin']
 		if origin_prop is Vector3:
-			origin_vec = Vector3(origin_prop.y, origin_prop.z, origin_prop.x)
+			origin_vec = Vector3(origin_prop.x, origin_prop.y, origin_prop.z)
 		elif origin_prop is String:
 			var origin_comps: PackedFloat64Array = properties['origin'].split_floats(' ')
 			if origin_comps.size() > 2:
-				origin_vec = Vector3(origin_comps[1], origin_comps[2], origin_comps[0])
+				origin_vec = Vector3(origin_comps[0], origin_comps[1], origin_comps[2])
 			else:
 				push_error("Invalid vector format for \"origin\" in " + node_name)
 		else:
 			push_error("Invalid vector format for \"origin\" in " + node_name)
+		
+		origin_vec = FuncGodotUtil.id_to_opengl(origin_vec)
 		
 		if "position" in node:
 			if node.position is Vector3:
