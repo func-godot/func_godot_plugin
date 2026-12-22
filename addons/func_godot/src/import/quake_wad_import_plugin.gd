@@ -178,8 +178,8 @@ func _import(source_file, save_path, options, r_platform_variants, r_gen_files) 
 				pixels_rgb.append(rgb_color.r8)
 				pixels_rgb.append(rgb_color.g8)
 				pixels_rgb.append(rgb_color.b8)
-				# Color(0, 0, 255) is used for transparency in Half-Life
-				if rgb_color.b == 1 and rgb_color.r == 0 and rgb_color.b == 0:
+				# Pure blue is used for transparency in Half-Life
+				if rgb_color.b == 1 and rgb_color.r == 0 and rgb_color.g == 0:
 					pixels_rgb.append(0)
 				else:
 					pixels_rgb.append(255)
