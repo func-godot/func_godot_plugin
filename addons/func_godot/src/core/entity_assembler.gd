@@ -259,7 +259,7 @@ func apply_entity_properties(node: Node, data: _EntityData) -> void:
 		for property in properties:
 			if(properties[property] is String):
 				# Allows for targets and other properties to be set via group, similar to MESS's grouping system
-				properties.set(property, properties[property].replace("{_tb_group}", str(data.group.id)));
+				properties.set(property, properties[property].replace("{_group}", str(data.group.id)));
 			if def.auto_apply_to_matching_node_properties:
 				if property == 'scale' and def is FuncGodotFGDPointClass and def.apply_scale_on_map_build:
 					# scale has already been applied
