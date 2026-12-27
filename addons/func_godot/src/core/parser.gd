@@ -446,6 +446,9 @@ func _parse_quake_map(map_data: PackedStringArray, map_settings: FuncGodotMapSet
 				if not trailing.is_empty():
 					push_warning("Unexpected trailing data after property at line %d, ignoring: %s" % [line_number, trailing])
 				ent.properties[property_data["key"]] = property_data["value"]
+				# During group assignment, we will edit the value with the group ID
+				if(property_data["value"].contains("{_tb_group}")):
+					ent.tb_group_named_properties.append(property_data["key"]);
 			else:
 				multiline_property_active = true
 				multiline_property_key = property_data["key"]
@@ -560,6 +563,9 @@ func _parse_quake_map(map_data: PackedStringArray, map_settings: FuncGodotMapSet
 			group_id = e.properties["_tb_layer"] as int
 		elif e.properties.has("_tb_group"):
 			group_id = e.properties["_tb_group"] as int
+			for key in e.tb_group_named_properties:
+				var value_with_tb_group_name = e.properties[key].replace("{_tb_group}", str(group_id))
+				e.properties.set(key, value_with_tb_group_name);
 		if group_id != -1:
 			for g in groups_data:
 				if g.id == group_id:
