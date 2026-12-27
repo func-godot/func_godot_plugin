@@ -228,7 +228,9 @@ class EntityData extends RefCounted:
 	var occluder_instance: OccluderInstance3D = null
 	## True global position of the entity's generated node that the mesh's vertices are offset by during the geometry generation stage.
 	var origin: Vector3 = Vector3.ZERO
-
+	## Set during the parser for properties with a value containing {_tb_group}. The associated key's value string will have {_tb_group} replaced with the actual group ID. 
+	var tb_group_named_properties: Array[String] = [];
+	
 	## Checks the entity's FGD resource definition, returning whether the Solid Class has a [MeshInstance3D] built for it.
 	func is_visual() -> bool:
 		return (definition
